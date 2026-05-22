@@ -1,0 +1,59 @@
+name: MiMo Forge Code Review
+
+on:
+  pull_request:
+    branches: [main, master]
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  mimo-forge-review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install MiMo Forge
+        run: pip install -e .
+
+      - name: Run Multi-Agent Review
+        env:
+          MIMO_API_KEY: ${{ secrets.MIMO_API_KEY }}
+        run: |
+          mimo-forge review \
+            --base origin/${{ github.base_ref || 'main' }} \
+            --head HEAD \
+            --depth thorough \
+            --output .mimo-forge/report.json
+
+      - name: Post PR Comment
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const report = JSON.parse(fs.readFileSync('.mimo-forge/report.json', 'utf8'));
+            const score = report.overall_score;
+            const emoji = score >= 7 ? '🟢' : score >= 5 ? '🟡' : '🔴';
+            const agents = Object.entries(report.agents)
+              .map(([name, data]) => `| ${name} | ${data.score || '—'}/10 | ${(data.findings || []).length} |`)
+              .join('\n');
+            const body = `## ${emoji} MiMo Forge Review: ${score}/10\n\n` +
+              `| Agent | Score | Findings |\n|-------|-------|----------|\n${agents}\n\n` +
+              `**Tokens used:** ${report.total_tokens.toLocaleString()}\n` +
+              `**Files analyzed:** ${report.files_analyzed}`;
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body
+            });

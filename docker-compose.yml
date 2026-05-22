@@ -1,0 +1,12 @@
+version: "3.8"
+
+services:
+  mimo-forge:
+    build: .
+    environment:
+      - MIMO_API_KEY=\${MIMO_API_KEY}
+    volumes:
+      - ./:/workspace:ro
+      - ./.mimo-forge:/workspace/.mimo-forge
+    working_dir: /workspace
+    command: review --base main --head HEAD --output .mimo-forge/report.json
